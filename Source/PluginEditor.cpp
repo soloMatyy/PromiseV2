@@ -411,6 +411,7 @@ void PromiseBody::addKnob (Knob& k, const juce::String& text, const juce::String
     k.slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     k.slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     k.slider.setPopupDisplayEnabled (true, true, this);
+    k.slider.onRightClick = [this, &k, text] { promptValue (k.slider, text); };
 
     k.label.setText (text, juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
@@ -788,4 +789,24 @@ void PromiseEditor::resized()
     body.setTransform (juce::AffineTransform::scale (scale));
     body.setBounds (0, 0, kBodyW, kBodyH);
     proc.apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+}
+
+// ---------------------------------------------------------------- valore scritto a mano
+
+void PromiseBody::promptValue (juce::Slider& slider, const juce::String& title)
+{
+    auto* w = new juce::AlertWindow (title, "Scrivi un valore e premi Invio:", juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("v", slider.getTextFromValue (slider.getValue()), "");
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Annulla", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<juce::Slider> safe (&slider);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+    {
+        if (result != 1 || safe == nullptr)
+            return;
+
+        const auto text = w->getTextEditorContents ("v");
+        safe->setValue (safe->getValueFromText (text), juce::sendNotificationSync);
+    }), true);
 }

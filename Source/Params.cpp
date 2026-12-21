@@ -2,6 +2,28 @@
 
 using namespace juce;
 
+namespace
+{
+    // Testo mostrato (e accettato quando scrivi un numero) per i parametri
+    AudioParameterFloatAttributes attrs (const String& suffix, float scale, int decimals)
+    {
+        return AudioParameterFloatAttributes()
+            .withStringFromValueFunction ([suffix, scale, decimals] (float v, int)
+            {
+                return String (v * scale, decimals) + suffix;
+            })
+            .withValueFromStringFunction ([scale] (const String& t)
+            {
+                return t.retainCharacters ("0123456789.-").getFloatValue() / scale;
+            });
+    }
+
+    AudioParameterFloatAttributes pctAttr()   { return attrs (" %", 100.0f, 0); }
+    AudioParameterFloatAttributes dbAttr()    { return attrs (" dB", 1.0f, 1); }
+    AudioParameterFloatAttributes hzAttr()    { return attrs (" Hz", 1.0f, 0); }
+    AudioParameterFloatAttributes stepsAttr() { return attrs (" step", 1.0f, 0); }
+}
+
 AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     AudioProcessorValueTreeState::ParameterLayout layout;
@@ -22,54 +44,54 @@ AudioProcessorValueTreeState::ParameterLayout createLayout()
             pid (ids::mainId (f)), String ("Main ") + ids::fxLabels[f], false));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("in_gain"), "Input Gain", NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f));
+        pid ("in_gain"), "Input Gain", NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f, dbAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("dist_level"), "Distort Level", NormalisableRange<float> (-18.0f, 6.0f, 0.1f), 0.0f));
+        pid ("dist_level"), "Distort Level", NormalisableRange<float> (-18.0f, 6.0f, 0.1f), 0.0f, dbAttr()));
 
     // --- Globali ---
     layout.add (std::make_unique<AudioParameterChoice> (
         pid ("step_div"), "Step Length", StringArray { "1/8", "1/16", "1/32" }, 1));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("mix"), "Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f));
+        pid ("mix"), "Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("gain"), "Output Gain", NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f));
+        pid ("gain"), "Output Gain", NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f, dbAttr()));
 
     // --- Parametri degli 8 effetti ---
     layout.add (std::make_unique<AudioParameterChoice> (
         pid ("loop_div"), "Loop Length", StringArray { "1/2 step", "1/4 step", "1/8 step", "1/16 step" }, 1));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("stretch_rate"), "Stretch Rate", NormalisableRange<float> (0.25f, 1.0f, 0.001f), 0.5f));
+        pid ("stretch_rate"), "Stretch Rate", NormalisableRange<float> (0.25f, 1.0f, 0.001f), 0.5f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("vari_depth"), "Varispeed Depth", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f));
+        pid ("vari_depth"), "Varispeed Depth", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("vari_time"), "Varispeed Time (steps)", NormalisableRange<float> (1.0f, 8.0f, 1.0f), 4.0f));
+        pid ("vari_time"), "Varispeed Time (steps)", NormalisableRange<float> (1.0f, 8.0f, 1.0f), 4.0f, stepsAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("spread_amt"), "Spread", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.7f));
+        pid ("spread_amt"), "Spread", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.7f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("blur_amt"), "Blur", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.7f));
+        pid ("blur_amt"), "Blur", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.7f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("dist_drive"), "Distort Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+        pid ("dist_drive"), "Distort Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("color_freq"), "Color Frequency", NormalisableRange<float> (200.0f, 8000.0f, 1.0f, 0.3f), 1200.0f));
+        pid ("color_freq"), "Color Frequency", NormalisableRange<float> (200.0f, 8000.0f, 1.0f, 0.3f), 1200.0f, hzAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("color_amt"), "Color Amount", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.85f));
+        pid ("color_amt"), "Color Amount", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.85f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("space_amt"), "Space Level", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+        pid ("space_amt"), "Space Level", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f, pctAttr()));
 
     layout.add (std::make_unique<AudioParameterFloat> (
-        pid ("space_size"), "Space Size", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.7f));
+        pid ("space_size"), "Space Size", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.7f, pctAttr()));
 
     return layout;
 }

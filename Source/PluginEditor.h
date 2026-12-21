@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
+#include <functional>
 #include <memory>
 #include <vector>
 #include "PluginProcessor.h"
@@ -44,6 +45,23 @@ public:
     void paintButton (juce::Graphics&, bool isOver, bool isDown) override;
 };
 
+// Manopola: il click destro apre la scrittura del valore a mano
+class KnobSlider : public juce::Slider
+{
+public:
+    std::function<void()> onRightClick;
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && onRightClick)
+        {
+            onRightClick();
+            return;
+        }
+        juce::Slider::mouseDown (e);
+    }
+};
+
 // Contenuto grafico a dimensione fissa (580 x 456): la finestra lo scala quando viene ridimensionata
 class PromiseBody : public juce::Component, private juce::Timer
 {
@@ -62,7 +80,7 @@ private:
 
     struct Knob
     {
-        juce::Slider slider;
+        KnobSlider slider;
         juce::Label label;
         std::unique_ptr<SliderAtt> att;
     };
@@ -81,6 +99,7 @@ private:
     void stepPreset (int delta);
     void promptSave();
     void promptDelete();
+    void promptValue (juce::Slider&, const juce::String& title);
     void addKnob (Knob&, const juce::String& text, const juce::String& paramId, std::vector<juce::Component*>* group);
     void addCombo (Combo&, const juce::String& text, const juce::String& paramId,
                    const juce::StringArray& items, std::vector<juce::Component*>* group);
