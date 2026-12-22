@@ -4,7 +4,7 @@ project(Promise VERSION 0.1.0)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Windows: include le librerie di Visual C++ dentro il plugin
+# Windows: include le librerie di Visual C++ dentro il plugin, cosi' non serve installare nulla sul PC
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include(FetchContent)
@@ -18,7 +18,7 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_plugin(Promise
     COMPANY_NAME "ymMatyy"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
@@ -35,6 +35,7 @@ target_sources(Promise PRIVATE
     Source/Presets.h
     Source/Presets.cpp
     Source/Effects.h
+    Source/Granular.h
     Source/PluginProcessor.h
     Source/PluginProcessor.cpp
     Source/PluginEditor.h
@@ -48,6 +49,7 @@ target_compile_definitions(Promise PUBLIC
 target_link_libraries(Promise
     PRIVATE
         juce::juce_audio_utils
+        juce::juce_audio_formats
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
