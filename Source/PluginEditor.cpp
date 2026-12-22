@@ -208,10 +208,11 @@ void PromiseLnF::drawButtonBackground (juce::Graphics& g, juce::Button& b, const
     }
 
     r = r.reduced (1.0f);
-    g.setGradientFill (juce::ColourGradient (pal::btn.brighter (0.15f), r.getX(), r.getY(),
-                                             pal::btn.darker (0.2f), r.getX(), r.getBottom(), false));
+    const bool on = b.getToggleState();
+    g.setGradientFill (juce::ColourGradient ((on ? pal::accent.darker (0.5f) : pal::btn).brighter (0.15f), r.getX(), r.getY(),
+                                             (on ? pal::accent.darker (0.8f) : pal::btn).darker (0.2f), r.getX(), r.getBottom(), false));
     g.fillRoundedRectangle (r, 9.0f);
-    g.setColour (isOver || isDown ? pal::accent : pal::line);
+    g.setColour (on || isOver || isDown ? pal::accent : pal::line);
     g.drawRoundedRectangle (r, 9.0f, 1.1f);
 }
 
@@ -379,9 +380,69 @@ PromiseBody::PromiseBody (PromiseProcessor& p)
     addKnob (spaceSize,   "SPACE SIZE", "space_size",   &fxGroup);
     addKnob (mix,         "MIX",        "mix",          &fxGroup);
 
+    // pagina GRANULAR
+    auto addToggle = [this] (juce::TextButton& b, const juce::String& id, std::unique_ptr<ButtonAtt>& att)
+    {
+        b.setClickingTogglesState (true);
+        addChildComponent (b);
+        granGroup.push_back (&b);
+        att = std::make_unique<ButtonAtt> (proc.apvts, id, b);
+    };
+    addToggle (gOnBtn,   "g_on",      gOnAtt);
+    addToggle (gRevBtn,  "g_reverse", gRevAtt);
+    addToggle (gFrzBtn,  "g_freeze",  gFrzAtt);
+    addToggle (gHoldBtn, "g_hold",    gHoldAtt);
+
+    addCombo (gMode,  "MODE",  "g_mode",  { "Hold", "Step", "Keys" }, &granGroup);
+    addCombo (gEnv,   "ENV",   "g_env",   { "Hann", "Triangle", "Trapezoid", "Gauss" }, &granGroup);
+    addCombo (gSteps, "STEPS", "g_steps", { "4", "8", "12", "16", "24", "32", "48", "64" }, &granGroup);
+    addCombo (gDiv,   "DIV",   "g_div",   { "1/4", "1/8", "1/16", "1/32" }, &granGroup);
+
+    addKnob (gSize,    "SIZE",    "g_size",    &granGroup);
+    addKnob (gPos,     "POS",     "g_pos",     &granGroup);
+    addKnob (gDensity, "DENSITY", "g_density", &granGroup);
+    addKnob (gPitch,   "PITCH",   "g_pitch",   &granGroup);
+    addKnob (gRPos,    "R.POS",   "g_rpos",    &granGroup);
+    addKnob (gRPitch,  "R.PITCH", "g_rpitch",  &granGroup);
+    addKnob (gRSize,   "R.SIZE",  "g_rsize",   &granGroup);
+    addKnob (gSpread,  "SPREAD",  "g_spread",  &granGroup);
+    addKnob (gMix,     "MIX",     "g_mix",     &granGroup);
+
+    for (int c = 0; c < 64; ++c)
+    {
+        auto& cell = gCells[(size_t) c];
+        cell.beat = (c % 4 == 0);
+        addChildComponent (cell);
+        granGroup.push_back (&cell);
+        gCellAtt[(size_t) c] = std::make_unique<ButtonAtt> (proc.apvts, "g_c" + juce::String (c), cell);
+    }
+
+    gName.setText ("nessun sample", juce::dontSendNotification);
+    gName.setFont (mono (10.0f));
+    addChildComponent (gName);
+    granGroup.push_back (&gName);
+
+    gLoadBtn.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Scegli un sample", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg");
+        juce::Component::SafePointer<PromiseBody> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (safe != nullptr && f.existsAsFile())
+                                  {
+                                      safe->proc.loadSample (f);
+                                      safe->repaint();
+                                  }
+                              });
+    };
+    addChildComponent (gLoadBtn);
+    granGroup.push_back (&gLoadBtn);
+
     // tab
-    static const char* tabNames[3] = { "MAIN", "TABLE", "FX" };
-    for (int i = 0; i < 3; ++i)
+    static const char* tabNames[4] = { "MAIN", "TABLE", "FX", "GRANULAR" };
+    for (int i = 0; i < 4; ++i)
     {
         auto& t = tabBtn[(size_t) i];
         t.setName ("tab");
@@ -458,6 +519,7 @@ void PromiseBody::showTab (int index)
     for (auto* c : mainGroup)  c->setVisible (index == 0);
     for (auto* c : tableGroup) c->setVisible (index == 1);
     for (auto* c : fxGroup)    c->setVisible (index == 2);
+    for (auto* c : granGroup)  c->setVisible (index == 3);
     repaint();
 }
 
@@ -485,6 +547,14 @@ void PromiseBody::timerCallback()
     }
 
     shownStep = s;
+
+    const auto sampleNow = proc.getSampleName();
+    if (sampleNow != shownSampleName)
+    {
+        shownSampleName = sampleNow;
+        gName.setText (sampleNow.isEmpty() ? juce::String ("nessun sample") : sampleNow, juce::dontSendNotification);
+        repaint (kDisplay);
+    }
     repaint (kDisplay.expanded (2));
     if (tab == 1)
         repaint (kContent);
@@ -527,8 +597,11 @@ void PromiseBody::paintDisplay (juce::Graphics& g)
 
     // barre degli step
     auto bars = in.removeFromTop (36).reduced (0, 4).toFloat();
+    if (tab == 3)
+        paintWave (g, bars);
+
     const float bw = bars.getWidth() / 16.0f;
-    for (int s = 0; s < ids::numSteps; ++s)
+    for (int s = 0; s < (tab == 3 ? 0 : ids::numSteps); ++s)
     {
         const auto r = juce::Rectangle<float> (bars.getX() + (float) s * bw + 2.0f, bars.getY(), bw - 4.0f, bars.getHeight());
         if (s == shownStep)
@@ -595,7 +668,7 @@ void PromiseBody::paint (juce::Graphics& g)
 
     g.setColour (pal::mute.withAlpha (0.8f));
     g.setFont (mono (9.5f));
-    g.drawText ("by ymMatyy", 456, 414, 108, 18, juce::Justification::centredRight);
+    g.drawText ("by ymMatyy", 466, 414, 98, 18, juce::Justification::centredRight);
 
     if (tab == 1)
     {
@@ -670,9 +743,37 @@ void PromiseBody::resized()
         knobs[i]->label.setBounds (x, y + 62, cw, 14);
     }
 
+    // GRANULAR: due righe di comandi, nove manopole, griglia da 64 celle
+    {
+        const int x0 = kContent.getX(), y0 = kContent.getY();
+
+        gOnBtn.setBounds (x0, y0, 50, 24);
+        gMode.label.setBounds (x0 + 58, y0, 38, 24);   gMode.box.setBounds (x0 + 98, y0, 78, 24);
+        gEnv.label.setBounds (x0 + 184, y0, 30, 24);   gEnv.box.setBounds (x0 + 216, y0, 92, 24);
+        gLoadBtn.setBounds (x0 + 316, y0, 54, 24);
+        gName.setBounds (x0 + 376, y0, 176, 24);
+
+        gRevBtn.setBounds (x0, y0 + 28, 74, 24);
+        gFrzBtn.setBounds (x0 + 80, y0 + 28, 70, 24);
+        gHoldBtn.setBounds (x0 + 156, y0 + 28, 56, 24);
+        gSteps.label.setBounds (x0 + 222, y0 + 28, 44, 24);   gSteps.box.setBounds (x0 + 268, y0 + 28, 58, 24);
+        gDiv.label.setBounds (x0 + 336, y0 + 28, 30, 24);     gDiv.box.setBounds (x0 + 368, y0 + 28, 66, 24);
+
+        Knob* gk[] = { &gSize, &gPos, &gDensity, &gPitch, &gRPos, &gRPitch, &gRSize, &gSpread, &gMix };
+        const int kw = kContent.getWidth() / 9;
+        for (int i = 0; i < 9; ++i)
+        {
+            gk[i]->slider.setBounds (x0 + i * kw + 4, y0 + 56, kw - 8, 50);
+            gk[i]->label.setBounds (x0 + i * kw, y0 + 106, kw, 12);
+        }
+
+        for (int c = 0; c < 64; ++c)
+            gCells[(size_t) c].setBounds (x0 + (c % 16) * 34, y0 + 124 + (c / 16) * 18, 34, 18);
+    }
+
     // tab
-    for (int i = 0; i < 3; ++i)
-        tabBtn[(size_t) i].setBounds (W / 2 - 135 + i * 90, kTabsY, 90, 30);
+    for (int i = 0; i < 4; ++i)
+        tabBtn[(size_t) i].setBounds (W / 2 - 168 + i * 84, kTabsY, 84, 30);
 }
 
 // ---------------------------------------------------------------- menu preset
@@ -809,4 +910,51 @@ void PromiseBody::promptValue (juce::Slider& slider, const juce::String& title)
         const auto text = w->getTextEditorContents ("v");
         safe->setValue (safe->getValueFromText (text), juce::sendNotificationSync);
     }), true);
+}
+
+// ---------------------------------------------------------------- display: forma d'onda del sample
+
+void PromiseBody::paintWave (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    const float cy = area.getCentreY(), half = area.getHeight() * 0.5f;
+
+    g.setColour (pal::line);
+    g.drawHorizontalLine ((int) cy, area.getX(), area.getRight());
+
+    if (proc.getSampleName().isEmpty())
+    {
+        g.setColour (pal::mute);
+        g.setFont (mono (10.0f));
+        g.drawText ("CARICA UN SAMPLE (LOAD)", area.toNearestInt(), juce::Justification::centred);
+        return;
+    }
+
+    const auto& peaks = proc.getSamplePeaks();
+    g.setColour (pal::accent.withAlpha (0.85f));
+    for (int k = 0; k < 256; ++k)
+    {
+        const float x = area.getX() + area.getWidth() * (float) k / 255.0f;
+        const float h = juce::jmax (1.0f, peaks[(size_t) k] * half);
+        g.drawVerticalLine ((int) x, cy - h, cy + h);
+    }
+
+    // posizione di lettura
+    const float px = area.getX() + area.getWidth() * proc.apvts.getRawParameterValue ("g_pos")->load();
+    g.setColour (juce::Colours::white.withAlpha (0.9f));
+    g.drawVerticalLine ((int) px, area.getY(), area.getBottom());
+
+    // grani attivi: si illuminano solo se l'audio sta davvero girando (in pausa si spengono)
+    const bool alive = (juce::Time::getMillisecondCounter() - proc.lastBlockMs.load()) < 250u;
+    if (alive)
+        for (int i = 0; i < GranularEngine::maxGrains; ++i)
+        {
+            const float v = proc.granular.vizPos (i);
+            if (v < 0.0f)
+                continue;
+            const float x = area.getX() + area.getWidth() * v;
+            g.setColour (pal::accent2.withAlpha (0.35f));
+            g.fillEllipse (x - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (x - 2.0f, cy - 2.0f, 4.0f, 4.0f);
+        }
 }

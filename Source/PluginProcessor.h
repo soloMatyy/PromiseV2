@@ -5,12 +5,19 @@
 #include <vector>
 #include "Params.h"
 #include "Effects.h"
+#include "Granular.h"
 
-class PromiseProcessor : public juce::AudioProcessor
+class PromiseProcessor : public juce::AudioProcessor,
+                         private juce::ValueTree::Listener,
+                         private juce::AsyncUpdater
 {
 public:
     PromiseProcessor();
-    ~PromiseProcessor() override = default;
+    ~PromiseProcessor() override
+    {
+        apvts.state.removeListener (this);
+        cancelPendingUpdate();
+    }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -21,7 +28,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "Promise"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
@@ -39,6 +46,13 @@ public:
     std::atomic<int> currentStep { -1 };   // letto dall'editor per evidenziare lo step
     std::atomic<unsigned> activeMask { 0 };  // bit f = effetto f attivo adesso
     std::atomic<float> speedNow { 1.0f };    // velocita' di lettura corrente (display)
+
+    // --- modulo GRANULAR ---
+    GranularEngine granular;                       // l'editor legge solo valori atomici (grafica)
+    std::atomic<juce::uint32> lastBlockMs { 0 };   // istante dell'ultimo blocco audio elaborato
+    bool loadSample (const juce::File& file);      // solo dal thread dei messaggi
+    juce::String getSampleName() const { return sampleName; }
+    const std::array<float, 256>& getSamplePeaks() const { return samplePeaks; }
 
 private:
     float readHist (int ch, double idx) const;
@@ -95,6 +109,25 @@ private:
     juce::Reverb reverb;
 
     juce::AudioBuffer<float> wetBuf, sendBuf;
+
+    // --- modulo GRANULAR ---
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
+    void handleAsyncUpdate() override;
+
+    std::atomic<float> *gOnP = nullptr, *gModeP = nullptr, *gSizeP = nullptr, *gPosP = nullptr, *gDensityP = nullptr,
+                       *gPitchP = nullptr, *gRPosP = nullptr, *gRPitchP = nullptr, *gRSizeP = nullptr, *gRevP = nullptr,
+                       *gFrzP = nullptr, *gHoldP = nullptr, *gSpreadP = nullptr, *gEnvP = nullptr, *gMixP = nullptr,
+                       *gStepsP = nullptr, *gDivP = nullptr;
+    std::array<std::atomic<float>*, 64> gCellP {};
+
+    std::atomic<SampleData*> pendingSample { nullptr };   // passaggio sample: thread messaggi -> audio
+    SampleData* activeSample = nullptr;                   // usato solo dal thread audio
+    std::vector<std::unique_ptr<SampleData>> keepAlive;   // gestito solo dal thread dei messaggi
+    juce::String sampleName, loadedPath;
+    std::array<float, 256> samplePeaks {};
+    std::array<MidiEv, 256> evBuf {};
+    juce::AudioBuffer<float> granBuf;
+    float granDry = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PromiseProcessor)
 };
