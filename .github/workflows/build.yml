@@ -20,22 +20,8 @@ jobs:
           path: build/*_artefacts
           if-no-files-found: error
 
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-      - name: Build
-        run: cmake --build build --config Release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Promise-VST3-macOS
-          path: build/*_artefacts
-          if-no-files-found: error
-
   release:
-    needs: [windows, macos]
+    needs: [windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
