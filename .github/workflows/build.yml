@@ -20,6 +20,25 @@ jobs:
           path: build/*_artefacts
           if-no-files-found: error
 
+      - name: Crea l'installer (Promise-Setup.exe)
+        continue-on-error: true
+        shell: bash
+        run: |
+          choco install innosetup -y --no-progress
+          VST3_DIR=$(find build -type d -name "Promise.vst3" | grep -i release | head -n 1)
+          echo "Plugin trovato in: $VST3_DIR"
+          mkdir -p installer-out
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+            "/DPluginDir=$(cygpath -w "$VST3_DIR")" \
+            "/DAppVersion=1.0.${{ github.run_number }}" \
+            "/O$(cygpath -w "$PWD/installer-out")" \
+            installer/Promise.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Promise-Installer-Windows
+          path: installer-out/Promise-Setup.exe
+          if-no-files-found: ignore
+
   release:
     needs: [windows]
     runs-on: ubuntu-latest
@@ -29,14 +48,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-      - name: Crea gli zip
+      - name: Prepara i file
         run: |
-          cd dist
-          for d in */; do (cd "$d" && zip -qr "../${d%/}.zip" .); done
-          ls -la
+          (cd dist/Promise-VST3-Windows && zip -qr ../Promise-VST3-Windows.zip .)
+          find dist -maxdepth 2 | sort
       - name: Pubblica la release "latest"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          files=(dist/Promise-VST3-Windows.zip)
+          if [ -f dist/Promise-Installer-Windows/Promise-Setup.exe ]; then files+=(dist/Promise-Installer-Windows/Promise-Setup.exe); fi
           gh release delete latest --cleanup-tag -y --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest dist/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Promise - ultima versione" --notes "Versione compilata automaticamente dal commit $GITHUB_SHA"
+          gh release create latest "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Promise - ultima versione" --notes "Versione compilata automaticamente dal commit $GITHUB_SHA"
