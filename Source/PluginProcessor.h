@@ -7,17 +7,11 @@
 #include "Effects.h"
 #include "Granular.h"
 
-class PromiseProcessor : public juce::AudioProcessor,
-                         private juce::ValueTree::Listener,
-                         private juce::AsyncUpdater
+class PromiseProcessor : public juce::AudioProcessor
 {
 public:
     PromiseProcessor();
-    ~PromiseProcessor() override
-    {
-        apvts.state.removeListener (this);
-        cancelPendingUpdate();
-    }
+    ~PromiseProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -50,9 +44,6 @@ public:
     // --- modulo GRANULAR ---
     GranularEngine granular;                       // l'editor legge solo valori atomici (grafica)
     std::atomic<juce::uint32> lastBlockMs { 0 };   // istante dell'ultimo blocco audio elaborato
-    bool loadSample (const juce::File& file);      // solo dal thread dei messaggi
-    juce::String getSampleName() const { return sampleName; }
-    const std::array<float, 256>& getSamplePeaks() const { return samplePeaks; }
 
 private:
     float readHist (int ch, double idx) const;
@@ -111,23 +102,15 @@ private:
     juce::AudioBuffer<float> wetBuf, sendBuf;
 
     // --- modulo GRANULAR ---
-    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
-    void handleAsyncUpdate() override;
-
     std::atomic<float> *gOnP = nullptr, *gModeP = nullptr, *gSizeP = nullptr, *gPosP = nullptr, *gDensityP = nullptr,
                        *gPitchP = nullptr, *gRPosP = nullptr, *gRPitchP = nullptr, *gRSizeP = nullptr, *gRevP = nullptr,
-                       *gFrzP = nullptr, *gHoldP = nullptr, *gSpreadP = nullptr, *gEnvP = nullptr, *gMixP = nullptr,
+                       *gFrzP = nullptr, *gSpreadP = nullptr, *gEnvP = nullptr, *gMixP = nullptr,
                        *gStepsP = nullptr, *gDivP = nullptr;
     std::array<std::atomic<float>*, 64> gCellP {};
 
-    std::atomic<SampleData*> pendingSample { nullptr };   // passaggio sample: thread messaggi -> audio
-    SampleData* activeSample = nullptr;                   // usato solo dal thread audio
-    std::vector<std::unique_ptr<SampleData>> keepAlive;   // gestito solo dal thread dei messaggi
-    juce::String sampleName, loadedPath;
-    std::array<float, 256> samplePeaks {};
     std::array<MidiEv, 256> evBuf {};
-    juce::AudioBuffer<float> granBuf;
-    float granDry = 1.0f;
+    juce::AudioBuffer<float> granBuf;   // 5 canali: ingresso L/R, uscita L/R, gate
+    float granAct = 0.0f;               // quanto il modulo sta "coprendo" il suono originale (0..1)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PromiseProcessor)
 };

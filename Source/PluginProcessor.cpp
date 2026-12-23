@@ -1,7 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Presets.h"
-#include <juce_audio_formats/juce_audio_formats.h>
 
 namespace
 {
@@ -49,7 +48,6 @@ PromiseProcessor::PromiseProcessor()
     gRSizeP   = apvts.getRawParameterValue ("g_rsize");
     gRevP     = apvts.getRawParameterValue ("g_reverse");
     gFrzP     = apvts.getRawParameterValue ("g_freeze");
-    gHoldP    = apvts.getRawParameterValue ("g_hold");
     gSpreadP  = apvts.getRawParameterValue ("g_spread");
     gEnvP     = apvts.getRawParameterValue ("g_env");
     gMixP     = apvts.getRawParameterValue ("g_mix");
@@ -57,8 +55,6 @@ PromiseProcessor::PromiseProcessor()
     gDivP     = apvts.getRawParameterValue ("g_div");
     for (int c = 0; c < 64; ++c)
         gCellP[(size_t) c] = apvts.getRawParameterValue ("g_c" + juce::String (c));
-
-    apvts.state.addListener (this);   // per ricaricare il sample salvato nel progetto o nel preset
 }
 
 bool PromiseProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -99,9 +95,9 @@ void PromiseProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
 
     wetBuf.setSize (2, samplesPerBlock);
     sendBuf.setSize (2, samplesPerBlock);
-    granBuf.setSize (2, samplesPerBlock);
+    granBuf.setSize (5, samplesPerBlock);
     granular.prepare (sampleRate);
-    granDry = 1.0f;
+    granAct = 0.0f;
 
     smoothCoef = 1.0f - (float) std::exp (-1.0 / (0.004 * sampleRate));   // ~4 ms
     srcBlend = 0.0f;
@@ -370,14 +366,31 @@ void PromiseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     speedNow.store (lastMode == 2 ? (float) (1.0 - (double) variDepth * std::pow (variProg, 1.5))
                   : lastMode == 3 ? stretchRate : 1.0f);
 
-    // ---------- modulo GRANULAR (indipendente: da spento il suono resta identico) ----------
-    lastBlockMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
+    // ---------- pass 2: riverbero + Mix globale ----------
+    reverb.processStereo (sL, sR, n);
 
-    if (auto* fresh = pendingSample.exchange (nullptr))   // nuovo sample pronto
+    float* outL = buffer.getWritePointer (0);
+    float* outR = buffer.getWritePointer (1);
+
+    // segnale dopo gli effetti: e' l'ingresso del modulo GRANULAR
+    granBuf.setSize (5, n, false, false, true);
+    float* pL = granBuf.getWritePointer (0);
+    float* pR = granBuf.getWritePointer (1);
+    float* gL = granBuf.getWritePointer (2);
+    float* gR = granBuf.getWritePointer (3);
+    float* gGate = granBuf.getWritePointer (4);
+
+    for (int i = 0; i < n; ++i)
     {
-        activeSample = fresh;
-        granular.setSample (activeSample);
+        const float dryL = outL[i], dryR = outR[i];
+        const float wl = wL[i] + sL[i] * spaceAmt;
+        const float wr = wR[i] + sR[i] * spaceAmt;
+        pL[i] = dryL * (1.0f - mix) + wl * mix;
+        pR[i] = dryR * (1.0f - mix) + wr * mix;
     }
+
+    // ---------- modulo GRANULAR: granulizza l'audio della traccia (da spento non cambia nulla) ----------
+    lastBlockMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
 
     int numEv = 0;
     for (const auto meta : midi)
@@ -387,20 +400,15 @@ void PromiseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             evBuf[(size_t) numEv++] = { juce::jlimit (0, n - 1, meta.samplePosition), m.getNoteNumber(), m.isNoteOn() };
     }
 
-    const bool granOn = gOnP->load() > 0.5f;
     const float granMix = gMixP->load();
 
-    granBuf.setSize (2, n, false, false, true);
-    granBuf.clear();
-
     GranularSettings gs;
-    gs.on      = granOn;
+    gs.on      = gOnP->load() > 0.5f;
     gs.mode    = (int) gModeP->load();
     gs.env     = (int) gEnvP->load();
     gs.div     = (int) gDivP->load();
     gs.reverse = gRevP->load() > 0.5f;
     gs.freeze  = gFrzP->load() > 0.5f;
-    gs.hold    = gHoldP->load() > 0.5f;
     gs.sizeMs  = gSizeP->load();
     gs.pos     = gPosP->load();
     gs.density = gDensityP->load();
@@ -414,30 +422,23 @@ void PromiseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     for (size_t c = 0; c < 64; ++c)
         gs.cells[c] = gCellP[c]->load() > 0.5f;
 
-    const bool granActive = granular.process (granBuf.getWritePointer (0), granBuf.getWritePointer (1), n, gs,
-                                              ppq, ppqPerSample, evBuf.data(), numEv);
-    const float* gL = granBuf.getReadPointer (0);
-    const float* gR = granBuf.getReadPointer (1);
-    const float dryTarget = (granOn && granular.hasSample()) ? (1.0f - granMix) : 1.0f;
+    juce::FloatVectorOperations::clear (gL, n);
+    juce::FloatVectorOperations::clear (gR, n);
+    juce::FloatVectorOperations::clear (gGate, n);
+    const bool granActive = granular.process (pL, pR, gL, gR, gGate, n, gs, ppq, ppqPerSample, evBuf.data(), numEv);
 
-    // ---------- pass 2: riverbero + Mix globale ----------
-    reverb.processStereo (sL, sR, n);
-
-    float* outL = buffer.getWritePointer (0);
-    float* outR = buffer.getWritePointer (1);
+    // dove il modulo suona, il suono originale sfuma verso il granulare; dove tace, torna intero
+    const float actCoef = 1.0f - (float) std::exp (-1.0 / (0.008 * sampleRate));
     for (int i = 0; i < n; ++i)
     {
-        const float dryL = outL[i], dryR = outR[i];
-        const float wl = wL[i] + sL[i] * spaceAmt;
-        const float wr = wR[i] + sR[i] * spaceAmt;
-        float l = dryL * (1.0f - mix) + wl * mix;
-        float r = dryR * (1.0f - mix) + wr * mix;
+        float l = pL[i], r = pR[i];
 
-        granDry += (dryTarget - granDry) * smoothCoef;
-        if (granActive || granDry != 1.0f)
+        granAct += (gGate[i] - granAct) * actCoef;
+        if (granActive || granAct > 1.0e-5f)
         {
-            l = l * granDry + gL[i] * granMix;
-            r = r * granDry + gR[i] * granMix;
+            const float dryK = 1.0f - granMix * granAct;
+            l = l * dryK + gL[i] * granMix;
+            r = r * dryK + gR[i] * granMix;
         }
 
         outL[i] = l * outGain;
@@ -459,68 +460,6 @@ void PromiseProcessor::setCurrentProgram (int index)
 const juce::String PromiseProcessor::getProgramName (int index)
 {
     return presets::name (index);
-}
-
-// ---------------------------------------------------------------- sample del modulo GRANULAR
-
-bool PromiseProcessor::loadSample (const juce::File& file)
-{
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-
-    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
-    if (reader == nullptr || reader->lengthInSamples < 64)
-        return false;
-
-    const int maxLen = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 120.0));
-    const int chans = (int) std::min<unsigned int> (reader->numChannels, 2u);
-
-    auto data = std::make_unique<SampleData>();
-    data->data.setSize (chans, maxLen);
-    reader->read (&data->data, 0, maxLen, 0, true, chans > 1);
-    data->sampleRate = reader->sampleRate;
-    data->length = maxLen;
-    data->name = file.getFileName();
-
-    // picchi normalizzati per la visualizzazione
-    float biggest = 0.0f;
-    for (int k = 0; k < 256; ++k)
-    {
-        const int a = (int) ((juce::int64) k * maxLen / 256);
-        const int b = juce::jmax (a + 1, (int) ((juce::int64) (k + 1) * maxLen / 256));
-        float pk = 0.0f;
-        for (int ch = 0; ch < chans; ++ch)
-            pk = juce::jmax (pk, data->data.getMagnitude (ch, a, juce::jmin (b - a, maxLen - a)));
-        samplePeaks[(size_t) k] = pk;
-        biggest = juce::jmax (biggest, pk);
-    }
-    if (biggest > 0.0f)
-        for (auto& p : samplePeaks)
-            p /= biggest;
-
-    sampleName = data->name;
-    loadedPath = file.getFullPathName();
-    apvts.state.setProperty ("granSamplePath", loadedPath, nullptr);
-
-    auto* raw = data.get();
-    keepAlive.push_back (std::move (data));
-    while (keepAlive.size() > 4)
-        keepAlive.erase (keepAlive.begin());   // solo i sample piu' vecchi, mai quello in uso
-    pendingSample.store (raw);
-    return true;
-}
-
-void PromiseProcessor::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)
-{
-    if (tree == apvts.state && property == juce::Identifier ("granSamplePath"))
-        triggerAsyncUpdate();
-}
-
-void PromiseProcessor::handleAsyncUpdate()
-{
-    const auto path = apvts.state.getProperty ("granSamplePath").toString();
-    if (path.isNotEmpty() && path != loadedPath)
-        loadSample (juce::File (path));
 }
 
 juce::AudioProcessorEditor* PromiseProcessor::createEditor()

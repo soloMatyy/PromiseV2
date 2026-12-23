@@ -112,13 +112,12 @@ AudioProcessorValueTreeState::ParameterLayout createLayout()
         NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.1f, pctAttr()));
     layout.add (std::make_unique<AudioParameterBool> (pid ("g_reverse"), "Grain Reverse", false));
     layout.add (std::make_unique<AudioParameterBool> (pid ("g_freeze"), "Grain Freeze", false));
-    layout.add (std::make_unique<AudioParameterBool> (pid ("g_hold"), "Granular Hold", false));
     layout.add (std::make_unique<AudioParameterFloat> (pid ("g_spread"), "Stereo Spread",
         NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f, pctAttr()));
     layout.add (std::make_unique<AudioParameterChoice> (pid ("g_env"), "Grain Envelope",
         StringArray { "Hann", "Triangle", "Trapezoid", "Gauss" }, 0));
     layout.add (std::make_unique<AudioParameterFloat> (pid ("g_mix"), "Granular Mix",
-        NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f, pctAttr()));
+        NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f, pctAttr()));
     layout.add (std::make_unique<AudioParameterChoice> (pid ("g_steps"), "Granular Steps",
         StringArray { "4", "8", "12", "16", "24", "32", "48", "64" }, 3));
     layout.add (std::make_unique<AudioParameterChoice> (pid ("g_div"), "Granular Step Length",
