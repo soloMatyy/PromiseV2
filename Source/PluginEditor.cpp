@@ -380,46 +380,9 @@ PromiseBody::PromiseBody (PromiseProcessor& p)
     addKnob (spaceSize,   "SPACE SIZE", "space_size",   &fxGroup);
     addKnob (mix,         "MIX",        "mix",          &fxGroup);
 
-    // pagina GRANULAR
-    auto addToggle = [this] (juce::TextButton& b, const juce::String& id, std::unique_ptr<ButtonAtt>& att)
-    {
-        b.setClickingTogglesState (true);
-        addChildComponent (b);
-        granGroup.push_back (&b);
-        att = std::make_unique<ButtonAtt> (proc.apvts, id, b);
-    };
-    addToggle (gOnBtn,   "g_on",      gOnAtt);
-    addToggle (gRevBtn,  "g_reverse", gRevAtt);
-    addToggle (gFrzBtn,  "g_freeze",  gFrzAtt);
-
-    addCombo (gMode,  "MODE",  "g_mode",  { "Hold", "Step", "Keys" }, &granGroup);
-    addCombo (gEnv,   "ENV",   "g_env",   { "Hann", "Triangle", "Trapezoid", "Gauss" }, &granGroup);
-    addCombo (gSteps, "STEPS", "g_steps", { "4", "8", "12", "16", "24", "32", "48", "64" }, &granGroup);
-    addCombo (gDiv,   "DIV",   "g_div",   { "1/4", "1/8", "1/16", "1/32" }, &granGroup);
-
-    addKnob (gSize,    "SIZE",    "g_size",    &granGroup);
-    addKnob (gPos,     "POS",     "g_pos",     &granGroup);
-    addKnob (gDensity, "DENSITY", "g_density", &granGroup);
-    addKnob (gPitch,   "PITCH",   "g_pitch",   &granGroup);
-    addKnob (gRPos,    "R.POS",   "g_rpos",    &granGroup);
-    addKnob (gRPitch,  "R.PITCH", "g_rpitch",  &granGroup);
-    addKnob (gRSize,   "R.SIZE",  "g_rsize",   &granGroup);
-    addKnob (gSpread,  "SPREAD",  "g_spread",  &granGroup);
-    addKnob (gMix,     "MIX",     "g_mix",     &granGroup);
-
-    for (int c = 0; c < 64; ++c)
-    {
-        auto& cell = gCells[(size_t) c];
-        cell.beat = (c % 4 == 0);
-        addChildComponent (cell);
-        granGroup.push_back (&cell);
-        gCellAtt[(size_t) c] = std::make_unique<ButtonAtt> (proc.apvts, "g_c" + juce::String (c), cell);
-    }
-
-
     // tab
-    static const char* tabNames[4] = { "MAIN", "TABLE", "FX", "GRANULAR" };
-    for (int i = 0; i < 4; ++i)
+    static const char* tabNames[3] = { "MAIN", "TABLE", "FX" };
+    for (int i = 0; i < 3; ++i)
     {
         auto& t = tabBtn[(size_t) i];
         t.setName ("tab");
@@ -496,7 +459,6 @@ void PromiseBody::showTab (int index)
     for (auto* c : mainGroup)  c->setVisible (index == 0);
     for (auto* c : tableGroup) c->setVisible (index == 1);
     for (auto* c : fxGroup)    c->setVisible (index == 2);
-    for (auto* c : granGroup)  c->setVisible (index == 3);
     repaint();
 }
 
@@ -567,11 +529,8 @@ void PromiseBody::paintDisplay (juce::Graphics& g)
 
     // barre degli step
     auto bars = in.removeFromTop (36).reduced (0, 4).toFloat();
-    if (tab == 3)
-        paintWave (g, bars);
-
     const float bw = bars.getWidth() / 16.0f;
-    for (int s = 0; s < (tab == 3 ? 0 : ids::numSteps); ++s)
+    for (int s = 0; s < ids::numSteps; ++s)
     {
         const auto r = juce::Rectangle<float> (bars.getX() + (float) s * bw + 2.0f, bars.getY(), bw - 4.0f, bars.getHeight());
         if (s == shownStep)
@@ -638,7 +597,7 @@ void PromiseBody::paint (juce::Graphics& g)
 
     g.setColour (pal::mute.withAlpha (0.8f));
     g.setFont (mono (9.5f));
-    g.drawText ("by ymMatyy", 466, 414, 98, 18, juce::Justification::centredRight);
+    g.drawText ("by ymMatyy", 456, 414, 108, 18, juce::Justification::centredRight);
 
     if (tab == 1)
     {
@@ -713,34 +672,9 @@ void PromiseBody::resized()
         knobs[i]->label.setBounds (x, y + 62, cw, 14);
     }
 
-    // GRANULAR: due righe di comandi, nove manopole, griglia da 64 celle
-    {
-        const int x0 = kContent.getX(), y0 = kContent.getY();
-
-        gOnBtn.setBounds (x0, y0, 50, 24);
-        gMode.label.setBounds (x0 + 58, y0, 38, 24);   gMode.box.setBounds (x0 + 98, y0, 78, 24);
-        gEnv.label.setBounds (x0 + 184, y0, 30, 24);   gEnv.box.setBounds (x0 + 216, y0, 92, 24);
-
-        gRevBtn.setBounds (x0, y0 + 28, 74, 24);
-        gFrzBtn.setBounds (x0 + 80, y0 + 28, 70, 24);
-        gSteps.label.setBounds (x0 + 160, y0 + 28, 44, 24);   gSteps.box.setBounds (x0 + 206, y0 + 28, 58, 24);
-        gDiv.label.setBounds (x0 + 274, y0 + 28, 30, 24);     gDiv.box.setBounds (x0 + 306, y0 + 28, 66, 24);
-
-        Knob* gk[] = { &gSize, &gPos, &gDensity, &gPitch, &gRPos, &gRPitch, &gRSize, &gSpread, &gMix };
-        const int kw = kContent.getWidth() / 9;
-        for (int i = 0; i < 9; ++i)
-        {
-            gk[i]->slider.setBounds (x0 + i * kw + 4, y0 + 56, kw - 8, 50);
-            gk[i]->label.setBounds (x0 + i * kw, y0 + 106, kw, 12);
-        }
-
-        for (int c = 0; c < 64; ++c)
-            gCells[(size_t) c].setBounds (x0 + (c % 16) * 34, y0 + 124 + (c / 16) * 18, 34, 18);
-    }
-
     // tab
-    for (int i = 0; i < 4; ++i)
-        tabBtn[(size_t) i].setBounds (W / 2 - 168 + i * 84, kTabsY, 84, 30);
+    for (int i = 0; i < 3; ++i)
+        tabBtn[(size_t) i].setBounds (W / 2 - 135 + i * 90, kTabsY, 90, 30);
 }
 
 // ---------------------------------------------------------------- menu preset
@@ -877,51 +811,4 @@ void PromiseBody::promptValue (juce::Slider& slider, const juce::String& title)
         const auto text = w->getTextEditorContents ("v");
         safe->setValue (safe->getValueFromText (text), juce::sendNotificationSync);
     }), true);
-}
-
-// ---------------------------------------------------------------- display: audio della traccia (ultimi 4 secondi)
-
-void PromiseBody::paintWave (juce::Graphics& g, juce::Rectangle<float> area)
-{
-    const float cy = area.getCentreY(), half = area.getHeight() * 0.5f;
-
-    g.setColour (pal::line);
-    g.drawHorizontalLine ((int) cy, area.getX(), area.getRight());
-
-    // se il plugin non sta ricevendo audio (DAW ferma o in pausa) non mostro nulla di acceso
-    const bool alive = (juce::Time::getMillisecondCounter() - proc.lastBlockMs.load()) < 250u;
-    if (! alive)
-    {
-        g.setColour (pal::mute);
-        g.setFont (mono (10.0f));
-        g.drawText ("IN ATTESA DI AUDIO", area.toNearestInt(), juce::Justification::centred);
-        return;
-    }
-
-    // forma d'onda dell'audio in ingresso: a destra = adesso, a sinistra = 4 secondi fa
-    g.setColour (pal::accent.withAlpha (0.8f));
-    for (int k = 0; k < GranularEngine::kBins; ++k)
-    {
-        const float x = area.getX() + area.getWidth() * (float) k / (float) (GranularEngine::kBins - 1);
-        const float h = juce::jlimit (1.0f, half, proc.granular.bin (k) * half * 1.2f);
-        g.drawVerticalLine ((int) x, cy - h, cy + h);
-    }
-
-    // POSITION: quanto indietro nel tempo pescano i grani
-    const float px = area.getRight() - area.getWidth() * proc.apvts.getRawParameterValue ("g_pos")->load();
-    g.setColour (juce::Colours::white.withAlpha (0.9f));
-    g.drawVerticalLine ((int) px, area.getY(), area.getBottom());
-
-    // grani attivi
-    for (int i = 0; i < GranularEngine::maxGrains; ++i)
-    {
-        const float d = proc.granular.grainDelay (i);
-        if (d < 0.0f || d > 1.0f)
-            continue;
-        const float x = area.getRight() - area.getWidth() * d;
-        g.setColour (pal::accent2.withAlpha (0.35f));
-        g.fillEllipse (x - 5.0f, cy - 5.0f, 10.0f, 10.0f);
-        g.setColour (juce::Colours::white);
-        g.fillEllipse (x - 2.0f, cy - 2.0f, 4.0f, 4.0f);
-    }
 }

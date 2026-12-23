@@ -100,7 +100,6 @@ private:
     void promptSave();
     void promptDelete();
     void promptValue (juce::Slider&, const juce::String& title);
-    void paintWave (juce::Graphics&, juce::Rectangle<float> area);
     void addKnob (Knob&, const juce::String& text, const juce::String& paramId, std::vector<juce::Component*>* group);
     void addCombo (Combo&, const juce::String& text, const juce::String& paramId,
                    const juce::StringArray& items, std::vector<juce::Component*>* group);
@@ -129,16 +128,8 @@ private:
     Combo stepDiv, loopDiv;
     Knob stretchRate, variDepth, variTime, spread, blur, dist, distLevel, colorFreq, colorAmt, spaceAmt, spaceSize, mix;
 
-    // pagina GRANULAR
-    juce::TextButton gOnBtn { "ON" }, gRevBtn { "REVERSE" }, gFrzBtn { "FREEZE" };
-    std::unique_ptr<ButtonAtt> gOnAtt, gRevAtt, gFrzAtt;
-    Combo gMode, gEnv, gSteps, gDiv;
-    Knob gSize, gPos, gDensity, gPitch, gRPos, gRPitch, gRSize, gSpread, gMix;
-    std::array<CellButton, 64> gCells;
-    std::array<std::unique_ptr<ButtonAtt>, 64> gCellAtt;
-
-    std::array<juce::TextButton, 4> tabBtn;
-    std::vector<juce::Component*> mainGroup, tableGroup, fxGroup, granGroup;
+    std::array<juce::TextButton, 3> tabBtn;
+    std::vector<juce::Component*> mainGroup, tableGroup, fxGroup;
 
     int tab = 0;
     int shownStep = -1;

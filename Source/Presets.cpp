@@ -73,7 +73,7 @@ void presets::apply (juce::AudioProcessor& proc, juce::AudioProcessorValueTreeSt
         if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
             const auto id = r->getParameterID();
-            if (id == "gain" || id == "in_gain" || id.startsWith ("g_"))
+            if (id == "gain" || id == "in_gain")
                 continue;
             r->setValueNotifyingHost (r->getDefaultValue());
         }

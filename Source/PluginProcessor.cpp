@@ -36,25 +36,6 @@ PromiseProcessor::PromiseProcessor()
 
     for (int f = 0; f < ids::numFx; ++f)
         mainFlag[(size_t) f] = apvts.getRawParameterValue (ids::mainId (f));
-
-    gOnP      = apvts.getRawParameterValue ("g_on");
-    gModeP    = apvts.getRawParameterValue ("g_mode");
-    gSizeP    = apvts.getRawParameterValue ("g_size");
-    gPosP     = apvts.getRawParameterValue ("g_pos");
-    gDensityP = apvts.getRawParameterValue ("g_density");
-    gPitchP   = apvts.getRawParameterValue ("g_pitch");
-    gRPosP    = apvts.getRawParameterValue ("g_rpos");
-    gRPitchP  = apvts.getRawParameterValue ("g_rpitch");
-    gRSizeP   = apvts.getRawParameterValue ("g_rsize");
-    gRevP     = apvts.getRawParameterValue ("g_reverse");
-    gFrzP     = apvts.getRawParameterValue ("g_freeze");
-    gSpreadP  = apvts.getRawParameterValue ("g_spread");
-    gEnvP     = apvts.getRawParameterValue ("g_env");
-    gMixP     = apvts.getRawParameterValue ("g_mix");
-    gStepsP   = apvts.getRawParameterValue ("g_steps");
-    gDivP     = apvts.getRawParameterValue ("g_div");
-    for (int c = 0; c < 64; ++c)
-        gCellP[(size_t) c] = apvts.getRawParameterValue ("g_c" + juce::String (c));
 }
 
 bool PromiseProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -95,9 +76,6 @@ void PromiseProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
 
     wetBuf.setSize (2, samplesPerBlock);
     sendBuf.setSize (2, samplesPerBlock);
-    granBuf.setSize (5, samplesPerBlock);
-    granular.prepare (sampleRate);
-    granAct = 0.0f;
 
     smoothCoef = 1.0f - (float) std::exp (-1.0 / (0.004 * sampleRate));   // ~4 ms
     srcBlend = 0.0f;
@@ -117,7 +95,7 @@ float PromiseProcessor::readHist (int ch, double idx) const
     return a + (b - a) * fr;
 }
 
-void PromiseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void PromiseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
@@ -371,78 +349,13 @@ void PromiseProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     float* outL = buffer.getWritePointer (0);
     float* outR = buffer.getWritePointer (1);
-
-    // segnale dopo gli effetti: e' l'ingresso del modulo GRANULAR
-    granBuf.setSize (5, n, false, false, true);
-    float* pL = granBuf.getWritePointer (0);
-    float* pR = granBuf.getWritePointer (1);
-    float* gL = granBuf.getWritePointer (2);
-    float* gR = granBuf.getWritePointer (3);
-    float* gGate = granBuf.getWritePointer (4);
-
     for (int i = 0; i < n; ++i)
     {
         const float dryL = outL[i], dryR = outR[i];
         const float wl = wL[i] + sL[i] * spaceAmt;
         const float wr = wR[i] + sR[i] * spaceAmt;
-        pL[i] = dryL * (1.0f - mix) + wl * mix;
-        pR[i] = dryR * (1.0f - mix) + wr * mix;
-    }
-
-    // ---------- modulo GRANULAR: granulizza l'audio della traccia (da spento non cambia nulla) ----------
-    lastBlockMs.store (juce::Time::getMillisecondCounter(), std::memory_order_relaxed);
-
-    int numEv = 0;
-    for (const auto meta : midi)
-    {
-        const auto m = meta.getMessage();
-        if ((m.isNoteOn() || m.isNoteOff()) && numEv < (int) evBuf.size())
-            evBuf[(size_t) numEv++] = { juce::jlimit (0, n - 1, meta.samplePosition), m.getNoteNumber(), m.isNoteOn() };
-    }
-
-    const float granMix = gMixP->load();
-
-    GranularSettings gs;
-    gs.on      = gOnP->load() > 0.5f;
-    gs.mode    = (int) gModeP->load();
-    gs.env     = (int) gEnvP->load();
-    gs.div     = (int) gDivP->load();
-    gs.reverse = gRevP->load() > 0.5f;
-    gs.freeze  = gFrzP->load() > 0.5f;
-    gs.sizeMs  = gSizeP->load();
-    gs.pos     = gPosP->load();
-    gs.density = gDensityP->load();
-    gs.pitch   = gPitchP->load();
-    gs.rpos    = gRPosP->load();
-    gs.rpitch  = gRPitchP->load();
-    gs.rsize   = gRSizeP->load();
-    gs.spread  = gSpreadP->load();
-    static const int stepsTable[8] = { 4, 8, 12, 16, 24, 32, 48, 64 };
-    gs.steps = stepsTable[juce::jlimit (0, 7, (int) gStepsP->load())];
-    for (size_t c = 0; c < 64; ++c)
-        gs.cells[c] = gCellP[c]->load() > 0.5f;
-
-    juce::FloatVectorOperations::clear (gL, n);
-    juce::FloatVectorOperations::clear (gR, n);
-    juce::FloatVectorOperations::clear (gGate, n);
-    const bool granActive = granular.process (pL, pR, gL, gR, gGate, n, gs, ppq, ppqPerSample, evBuf.data(), numEv);
-
-    // dove il modulo suona, il suono originale sfuma verso il granulare; dove tace, torna intero
-    const float actCoef = 1.0f - (float) std::exp (-1.0 / (0.008 * sampleRate));
-    for (int i = 0; i < n; ++i)
-    {
-        float l = pL[i], r = pR[i];
-
-        granAct += (gGate[i] - granAct) * actCoef;
-        if (granActive || granAct > 1.0e-5f)
-        {
-            const float dryK = 1.0f - granMix * granAct;
-            l = l * dryK + gL[i] * granMix;
-            r = r * dryK + gR[i] * granMix;
-        }
-
-        outL[i] = l * outGain;
-        outR[i] = r * outGain;
+        outL[i] = (dryL * (1.0f - mix) + wl * mix) * outGain;
+        outR[i] = (dryR * (1.0f - mix) + wr * mix) * outGain;
     }
 }
 
