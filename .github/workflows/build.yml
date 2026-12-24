@@ -23,6 +23,8 @@ jobs:
       - name: Crea l'installer (Promise-Setup.exe)
         continue-on-error: true
         shell: bash
+        env:
+          MSYS_NO_PATHCONV: 1
         run: |
           choco install innosetup -y --no-progress
           VST3_DIR=$(find build -type d -name "Promise.vst3" | grep -i release | head -n 1)
@@ -33,10 +35,20 @@ jobs:
             "/DAppVersion=1.0.${{ github.run_number }}" \
             "/O$(cygpath -w "$PWD/installer-out")" \
             installer/Promise.iss
+
+      - name: Crea l'aggiornatore (Promise-Updater.exe)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installer-out | Out-Null
+          (Get-Content installer/Updater.cs -Raw) -replace '__REPO__', $env:GITHUB_REPOSITORY | Set-Content installer/Updater.cs -Encoding UTF8
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /out:installer-out\Promise-Updater.exe /win32manifest:installer\app.manifest /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll installer\Updater.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - uses: actions/upload-artifact@v4
         with:
           name: Promise-Installer-Windows
-          path: installer-out/Promise-Setup.exe
+          path: installer-out/*.exe
           if-no-files-found: ignore
 
   release:
@@ -57,6 +69,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=(dist/Promise-VST3-Windows.zip)
-          if [ -f dist/Promise-Installer-Windows/Promise-Setup.exe ]; then files+=(dist/Promise-Installer-Windows/Promise-Setup.exe); fi
+          for f in dist/Promise-Installer-Windows/*.exe; do
+            if [ -f "$f" ]; then files+=("$f"); fi
+          done
           gh release delete latest --cleanup-tag -y --repo "$GITHUB_REPOSITORY" || true
           gh release create latest "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Promise - ultima versione" --notes "Versione compilata automaticamente dal commit $GITHUB_SHA"
